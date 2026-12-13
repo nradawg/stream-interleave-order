@@ -135,6 +135,37 @@ stablePrefix(before, after);             // { frames, chars, diverged }: the sur
 
 `transcript.orderDigest` hashes the interleave alone and `transcript.textDigest` hashes the rendered text alone, so an eval can tell "the merge changed" apart from "the content changed" instead of reporting that something changed.
 
+## Feeding it real provider streams
+
+The recorder takes `(stream, text)`. A real run gives you provider events. The adapter reads three shapes and derives the stream id from the provider's own index fields:
+
+| Provider event | Stream id |
+| --- | --- |
+| Anthropic Messages `content_block_delta` (`text_delta`, `input_json_delta`, `thinking_delta`) | `block:<index>` |
+| OpenAI Chat Completions chunk, `choices[].delta.content` | `choice:<index>` |
+| OpenAI Chat Completions chunk, `choices[].delta.tool_calls[].function.arguments` | `choice:<index>:tool:<tool index>` |
+| OpenAI Responses `response.output_text.delta` | `output:<output_index>:content:<content_index>` |
+| OpenAI Responses `response.function_call_arguments.delta` | `output:<output_index>:arguments` |
+
+```ts
+import { readFileSync } from 'node:fs';
+import { parseProviderCapture, recordProviderEvents, mergeTranscript } from 'stream-interleave-order';
+
+const events = parseProviderCapture(readFileSync('run.jsonl', 'utf8'));  // JSONL or raw SSE text
+const { recorder, admitted, ignored } = recordProviderEvents(events, { tiebreak: 'arrival' });
+mergeTranscript(recorder.toLog()).text;
+```
+
+For several model calls running at once, declare the plan yourself and give each call a prefix:
+
+```ts
+admitProviderEvents(recorder, plannerEvents, { prefix: 'planner/' });   // planner/block:0, ...
+```
+
+`providerDeltas(event)` is the single event form, for admitting live as events arrive. `providerStreams(events)` lists the stream ids in a capture so a plan can be declared from it.
+
+Events with no text (starts, stops, pings, usage) and shapes that are not recognized produce no delta and are counted in `ignored`. Tool call names and ids are not part of the text, only the argument fragments are. OpenAI Responses `sequence_number` is checked: a capture where it goes backwards or repeats is refused with `SEQUENCE_BROKEN`, gaps are allowed.
+
 ## Known limitations
 
 **Nothing here recovers a run that was not recorded.** If your existing logs have no admission ordinals, the arrival interleave is gone, and this module will tell you that rather than approximate it. What it can do with those logs is render them under the priority policy, deterministically.
