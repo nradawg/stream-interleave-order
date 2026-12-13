@@ -91,3 +91,15 @@ export {
   type PrefixReport,
   type Transcript,
 } from './merge.js';
+
+export {
+  admitProviderEvents,
+  parseProviderCapture,
+  providerDeltas,
+  providerStreams,
+  recordProviderEvents,
+  type ProviderDelta,
+  type ProviderDeltaKind,
+  type ProviderOptions,
+  type ProviderRecordReport,
+} from './providers.js';
